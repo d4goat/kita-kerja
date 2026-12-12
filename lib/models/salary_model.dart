@@ -84,4 +84,36 @@ class SalaryModel {
       'notes': notes,
     };
   }
+
+  SalaryModel copyWith({
+    double? basicSalary,
+    double? overtimeAmount,
+    double? bonusAmount,
+    double? deductionAmount,
+    String? status,
+    String? notes,
+  }) {
+    final basic = basicSalary ?? this.basicSalary;
+    final overtime = overtimeAmount ?? this.overtimeAmount;
+    final bonus = bonusAmount ?? this.bonusAmount;
+    final deduction = deductionAmount ?? this.deductionAmount;
+
+    return SalaryModel(
+      id: id,
+      employeeId: employeeId,
+      employeeName: employeeName,
+      employeeCode: employeeCode,
+      departmentName: departmentName,
+      salaryTypeName: salaryTypeName,
+      periodMonth: periodMonth,
+      periodYear: periodYear,
+      basicSalary: basic,
+      overtimeAmount: overtime,
+      bonusAmount: bonus,
+      deductionAmount: deduction,
+      netSalary: basic + overtime + bonus - deduction,
+      status: status ?? this.status,
+      notes: notes ?? this.notes,
+    );
+  }
 }

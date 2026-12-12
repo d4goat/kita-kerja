@@ -12,11 +12,11 @@ Berdasarkan perbandingan antara **Product Requirements Document (PRD v1.0)** dan
 | **6.3 Karyawan** | 🟢 Selesai Penuh | CRUD lengkap, Modal Profil Detail, dan Relasi Supervisor (`employee_supervisors`) aktif |
 | **6.4 Kehadiran** | 🟢 Selesai Penuh | Clock-in/out dinamis sesuai work_schedules & toleransi, Koreksi Presensi Admin, Pengajuan Izin/Sakit aktif |
 | **6.5 Pekerjaan** | 🟢 Selesai Penuh | CRUD, status makro, timeline & log riwayat progres persentase (task_progress) aktif |
-| **6.6 Beban Kerja** | 🟡 Sebagian | Rumus & alert dashboard aktif; Snapshot periodik (`workload_records`) di Tahap 3 |
-| **6.7 Gaji (Payroll)** | 🔴 Parsial Ringan | Hanya tabel & slip personal read-only; Generate gaji & kalkulasi lembur di Tahap 2 |
-| **6.8 Data Master** | 🟢 Selesai (Tahap 1) | 5 entitas master CRUD selesai; terintegrasi rapi di dalam Tab Menu Pengaturan |
+| **6.6 Beban Kerja** | 🟢 Selesai Penuh | Rumus beban kerja, snapshot periodik (`workload_records`), & modal aksi Quick Task Balancing aktif |
+| **6.7 Gaji (Payroll)** | 🟢 Selesai | Generate draft bulanan, edit komponen gaji, kalkulasi lembur otomatis dari presensi, dan cetak/simpan slip PDF |
+| **6.8 Data Master** | 🟢 Selesai Penuh | 5 entitas master CRUD, jumlah pemakai dihitung dari relasi karyawan/pekerjaan, dan proteksi hapus permanen (soft-delete guard) aktif |
 | **Struktur Navigasi** | 🟢 Selesai (Tahap 1) | 5 menu utama sesuai PRD (Dashboard, Karyawan, Kehadiran, Pekerjaan, Pengaturan) |
-| **Audit Logs** | 🔴 Belum Ada | Tabel `audit_logs` belum digunakan untuk pencatatan riwayat aktivitas (Tahap 3) |
+| **Audit Logs** | 🟢 Selesai (Tahap 3) | `AuditLogService` mencatat login/logout, karyawan, gaji, koreksi presensi, dan hapus tugas; tabel log tampil di Pengaturan > Keamanan (Admin) |
 
 ---
 
@@ -98,34 +98,36 @@ Berdasarkan perbandingan antara **Product Requirements Document (PRD v1.0)** dan
 ---
 
 ### Modul 6: Beban Kerja & Evaluasi Tim (PRD Sec 6.6 & Tabel 13)
-- [ ] **Penyimpanan Snapshot Beban Kerja Periodik (`workload_records`)** *(Tahap 3)*
+- [x] **Penyimpanan Snapshot Beban Kerja Periodik (`workload_records`)** *(Tahap 3)*
   - Otomasi / fungsi penarikan snapshot beban kerja per periode (mingguan / bulanan) yang tersimpan permanen di tabel `workload_records`.
-- [ ] **Aksi Penyeimbangan Beban Kerja (Quick Task Balancing)** *(Tahap 3)*
-  - Tombol aksi cepat dari kartu peringatan beban kerja (Overload Alert > 100%) di Dashboard untuk langsung memindahkan atau membagi pekerjaan ke karyawan lain yang beban kerjanya masih di bawah kapasitas (`underload`/`normal`).
+  - Tombol "Tarik Snapshot" pada kartu beban kerja di Dashboard dengan kalkulasi kapasitas dinamis vs penugasan tugas aktif.
+- [x] **Aksi Penyeimbangan Beban Kerja (Quick Task Balancing)** *(Tahap 3)*
+  - Tombol aksi cepat dari kartu peringatan beban kerja (Overload Alert > 100%) dan tombol "Seimbangkan" pada setiap baris karyawan overload di Dashboard.
+  - Dialog interaktif `QuickTaskBalancingDialog` bergaya Neo-Brutalism dengan pemilihan tugas, pemilihan kandidat karyawan penerima (underload/normal), live impact simulator sebelum & sesudah, serta pencatatan audit log otomatis ke `task_progress`.
 
 ---
 
 ### Modul 7: Pengelolaan Kompensasi & Payroll / Gaji (PRD Sec 6.7 & Tabel 14)
-- [ ] **Fitur Generate Payroll Bulanan Otomatis** *(Tahap 2)*
+- [x] **Fitur Generate Payroll Bulanan Otomatis** *(Tahap 2)*
   - Tombol / aksi bagi Admin untuk melakukan "Generate Gaji Periode Ini" (membuat draft record di tabel `salaries` untuk semua karyawan aktif pada bulan & tahun berjalan).
-- [ ] **Form Input / Edit Rincian Gaji** *(Tahap 2)*
+- [x] **Form Input / Edit Rincian Gaji** *(Tahap 2)*
   - Modal/layar bagi Admin untuk mengubah nilai `basic_salary`, `bonus_amount`, `deduction_amount`, dan catatan gaji karyawan sebelum disetujui.
-- [ ] **Kalkulasi Otomatis Uang Lembur** *(Tahap 2)*
+- [x] **Kalkulasi Otomatis Uang Lembur** *(Tahap 2)*
   - Perhitungan otomatis nilai `overtime_amount` berdasarkan akumulasi `overtime_minutes` dari tabel `attendances` pada periode bulan yang bersangkutan dikalikan tarif lembur.
-- [ ] **Cetak / Ekspor Slip Gaji** *(Tahap 3)*
+- [x] **Cetak / Ekspor Slip Gaji** *(Tahap 3)*
   - Tombol cetak atau unduh dokumen slip gaji dalam format bersih / PDF untuk kebutuhan karyawan.
 
 ---
 
 ### Modul 8: Data Master & Integritas Relasi (PRD Sec 6.8 & 9)
-- [ ] **Validasi Proteksi Hapus Data Master (Soft-Delete Guard)** *(Tahap 3)*
+- [x] **Validasi Proteksi Hapus Data Master (Soft-Delete Guard)** *(Tahap 3)*
   - Validasi pencegahan hapus permanen jika data master (Jabatan, Departemen, Kategori, Jadwal, Jenis Gaji) masih direferensikan oleh karyawan atau pekerjaan aktif.
   - Dialog konfirmasi otomatis menyarankan ubah status menjadi `inactive` daripada penghapusan permanen (sesuai aturan bisnis PRD).
 
 ---
 
 ### Modul 9: Audit Trail & Riwayat Sistem (PRD Sec 6.8, 11 & Tabel 15)
-- [ ] **Pencatatan Aktivitas ke Tabel `audit_logs`** *(Tahap 3)*
+- [x] **Pencatatan Aktivitas ke Tabel `audit_logs`** *(Tahap 3)*
   - Service `AuditLogService` untuk mencatat aktivitas penting secara otomatis:
     - Login & logout pengguna.
     - Penambahan / perubahan / deaktivasi karyawan.
@@ -144,11 +146,11 @@ Berdasarkan perbandingan antara **Product Requirements Document (PRD v1.0)** dan
 
 ### ⏳ Tahap 2: Prioritas Sedang (Transaksional & Kolaborasi Tim)
 5. ~~**Progres Pekerjaan (`task_progress`)**: Input persentase progres dan riwayat catatan log tugas.~~ *(Selesai)*
-6. **Payroll Penuh (`salaries`)**: Generate gaji bulanan, input bonus/potongan, dan kalkulasi lembur dari presensi.
+6. ~~**Payroll Penuh (`salaries`)**: Generate gaji bulanan, input bonus/potongan, dan kalkulasi lembur dari presensi.~~ *(Selesai)*
 7. ~~**Relasi Supervisor (`employee_supervisors`)**: Penetapan tim binaan manager dan filter presensi/tugas tim.~~ *(Selesai)*
 8. ~~**Kalkulasi Jam Kerja Dinamis**: Sesuai toleransi `work_schedules`.~~ *(Selesai)*
 
 ### ⏳ Tahap 3: Prioritas Pelengkap (Stabilitas & Compliance)
-9. **Snapshot Beban Kerja (`workload_records`)** & Aksi Rebalance Tugas langsung dari alert dashboard.
-10. **Ekspor / Cetak Slip Gaji**.
-11. **Audit Logs (`audit_logs`)** & Validasi proteksi hapus data master.
+9. ~~**Snapshot Beban Kerja (`workload_records`)** & Aksi Rebalance Tugas langsung dari alert dashboard.~~ *(Selesai)*
+10. ~~**Ekspor / Cetak Slip Gaji** (PDF).~~ *(Selesai)*
+11. ~~**Audit Logs (`audit_logs`)** & Validasi proteksi hapus data master.~~ *(Selesai)*

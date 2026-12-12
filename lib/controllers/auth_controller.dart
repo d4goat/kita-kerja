@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kita_kerja/core/services/audit_log_service.dart';
 import 'package:kita_kerja/models/user_model.dart';
 import 'package:kita_kerja/repositories/auth_repository.dart';
 
@@ -30,6 +31,8 @@ class AuthController extends ChangeNotifier {
   void loginSuccess(UserModel user) {
     _isVerified = true;
     _currentUser = user;
+    AuditLogService.currentUserId = user.id;
+    AuditLogService.currentUserName = user.name;
     notifyListeners();
   }
 
@@ -41,6 +44,14 @@ class AuthController extends ChangeNotifier {
       if (user != null) {
         _isVerified = true;
         _currentUser = user;
+        AuditLogService.currentUserId = user.id;
+        AuditLogService.currentUserName = user.name;
+        await AuditLogService.record(
+          action: 'LOGIN',
+          tableName: 'users',
+          recordId: user.id,
+          description: 'Login sebagai ${user.role}.',
+        );
       }
       return user;
     } finally {
@@ -113,10 +124,21 @@ class AuthController extends ChangeNotifier {
         phone: '081234567890',
       );
     }
+    AuditLogService.currentUserId = _currentUser!.id;
+    AuditLogService.currentUserName = _currentUser!.name;
     notifyListeners();
   }
 
-  void logout() {
+  Future<void> logout() async {
+    if (_currentUser != null) {
+      await AuditLogService.record(
+        action: 'LOGOUT',
+        tableName: 'users',
+        recordId: _currentUser!.id,
+        description: 'Logout dari aplikasi.',
+      );
+    }
+    AuditLogService.clearSession();
     _isVerified = false;
     _currentUser = null;
     notifyListeners();
@@ -167,6 +189,31 @@ class AuthController extends ChangeNotifier {
         );
       }
       return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> resetPasswordByEmail({
+    required String email,
+    required String newPassword,
+  }) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final ok = await _repository.resetPasswordByEmail(
+        email: email,
+        newPassword: newPassword,
+      );
+      if (ok) {
+        await AuditLogService.record(
+          action: 'UPDATE',
+          tableName: 'users',
+          description: 'Mengatur ulang kata sandi untuk email ${email.trim()}.',
+        );
+      }
+      return ok;
     } finally {
       _isLoading = false;
       notifyListeners();

@@ -99,10 +99,11 @@ class _LoginScreenState extends State<LoginScreen> {
       } catch (err) {
         if (!mounted) return;
         setState(() => _isLoading = false);
+        final msg = err.toString().replaceFirst('Exception: ', '');
 
         Utils.toast(
           context,
-          'Gagal melakukan autentikasi: $err',
+          msg,
           ToastificationType.error,
           Icons.close,
           Utils.neoRed,

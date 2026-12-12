@@ -2,6 +2,7 @@ import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/core/database/koneksi.dart';
 import 'package:kita_kerja/models/task_model.dart';
 import 'package:kita_kerja/models/task_progress_model.dart';
+import 'package:kita_kerja/repositories/employee_repository.dart';
 
 class TaskRepository {
   static List<TaskProgressModel> _fallbackTaskProgress = _createInitialTaskProgress();
@@ -223,6 +224,12 @@ class TaskRepository {
     } catch (err) {
       Utils.logger.w('MySQL Tasks Fallback: $err');
       var list = List<TaskModel>.from(_fallbackTasks);
+      if (supervisorId != null && supervisorId > 0) {
+        final supervisedIds = EmployeeRepository.getFallbackSupervisedIds(supervisorId);
+        list = list
+            .where((t) => supervisedIds.contains(t.assignedTo) || t.createdBy == supervisorId)
+            .toList();
+      }
       if (search != null && search.isNotEmpty) {
         final q = search.toLowerCase();
         list = list
@@ -382,6 +389,92 @@ class TaskRepository {
       final idx = _fallbackTasks.indexWhere((t) => t.id == task.id);
       if (idx >= 0) _fallbackTasks[idx] = task;
       return true;
+    }
+  }
+
+  Future<bool> reassignTask({
+    required int taskId,
+    required int newEmployeeId,
+    String? newEmployeeName,
+    String? notes,
+  }) async {
+    try {
+      var connection = await DatabaseConnection.getConnection();
+      try {
+        await connection.transactional((conn) async {
+          await conn.execute(
+            '''
+            UPDATE tasks
+            SET assigned_to = :assigned_to
+            WHERE id = :id
+            ''',
+            {'assigned_to': newEmployeeId, 'id': taskId},
+          );
+
+          if (notes != null && notes.isNotEmpty) {
+            await conn.execute(
+              '''
+              INSERT INTO task_progress (task_id, employee_id, status, progress_percentage, notes, recorded_at)
+              VALUES (:task_id, :employee_id, 'in_progress', 50, :notes, NOW())
+              ''',
+              {
+                'task_id': taskId,
+                'employee_id': newEmployeeId,
+                'notes': notes,
+              },
+            );
+          }
+        });
+        return true;
+      } finally {
+        await connection.close();
+      }
+    } catch (err) {
+      Utils.logger.w('Fallback reassignTask: $err');
+      final idx = _fallbackTasks.indexWhere((t) => t.id == taskId);
+      if (idx >= 0) {
+        final t = _fallbackTasks[idx];
+        _fallbackTasks[idx] = TaskModel(
+          id: t.id,
+          categoryId: t.categoryId,
+          categoryName: t.categoryName,
+          createdBy: t.createdBy,
+          assignedTo: newEmployeeId,
+          assignedToName: newEmployeeName ?? (newEmployeeId == 6 ? 'Fajar Staff' : (newEmployeeId == 3 ? 'Citra Staff' : (newEmployeeId == 5 ? 'Eka Staff' : 'Karyawan $newEmployeeId'))),
+          employeeCode: newEmployeeId == 6 ? 'EMP006' : (newEmployeeId == 3 ? 'EMP003' : 'EMP005'),
+          title: t.title,
+          description: t.description,
+          priority: t.priority,
+          status: t.status,
+          estimatedHours: t.estimatedHours,
+          actualHours: t.actualHours,
+          startDate: t.startDate,
+          deadline: t.deadline,
+          completedAt: t.completedAt,
+          progressPercentage: t.progressPercentage,
+          latestNotes: notes ?? 'Tugas dialihkan ke karyawan baru',
+        );
+
+        if (notes != null && notes.isNotEmpty) {
+          _fallbackTaskProgress.insert(
+            0,
+            TaskProgressModel(
+              id: _fallbackTaskProgress.length + 1,
+              taskId: taskId,
+              taskTitle: t.title,
+              employeeId: newEmployeeId,
+              employeeName: newEmployeeName ?? (newEmployeeId == 6 ? 'Fajar Staff' : 'Karyawan $newEmployeeId'),
+              employeeCode: newEmployeeId == 6 ? 'EMP006' : 'EMP003',
+              status: t.status,
+              progressPercentage: t.progressPercentage,
+              notes: notes,
+              recordedAt: DateTime.now().toString().substring(0, 19),
+            ),
+          );
+        }
+        return true;
+      }
+      return false;
     }
   }
 

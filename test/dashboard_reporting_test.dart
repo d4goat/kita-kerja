@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kita_kerja/core/database/koneksi.dart';
 import 'package:kita_kerja/models/report_model.dart';
 import 'package:kita_kerja/models/user_model.dart';
 import 'package:kita_kerja/repositories/dashboard_repository.dart';
@@ -7,6 +8,17 @@ import 'package:kita_kerja/controllers/dashboard_controller.dart';
 import 'package:kita_kerja/widgets/neo_charts.dart';
 
 void main() {
+  late int originalDbPort;
+
+  setUpAll(() {
+    originalDbPort = DatabaseConnection.port;
+    DatabaseConnection.port = 33999;
+  });
+
+  tearDownAll(() {
+    DatabaseConnection.port = originalDbPort;
+  });
+
   group('Dashboard Reporting - Model & Repository Test', () {
     late DashboardRepository dashboardRepo;
 

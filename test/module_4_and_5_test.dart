@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kita_kerja/models/master_data_model.dart';
-import 'package:kita_kerja/models/task_model.dart';
 import 'package:kita_kerja/models/task_progress_model.dart';
 import 'package:kita_kerja/models/user_model.dart';
 import 'package:kita_kerja/repositories/attendance_repository.dart';

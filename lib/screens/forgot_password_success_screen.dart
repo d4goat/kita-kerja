@@ -38,7 +38,7 @@ class ForgotPasswordSuccessScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              'Tautan Reset Terkirim',
+              'Kata Sandi Diperbarui',
               style: GoogleFonts.spaceGrotesk(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
@@ -48,7 +48,7 @@ class ForgotPasswordSuccessScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Periksa kotak masuk email Anda untuk membuka tautan pemulihan kata sandi.',
+              'Kata sandi akun Anda berhasil diatur ulang. Silakan masuk menggunakan kata sandi baru.',
               style: GoogleFonts.inter(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,

@@ -5,9 +5,10 @@ import 'package:kita_kerja/controllers/dashboard_controller.dart';
 import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/layouts/main_layout.dart';
 import 'package:kita_kerja/models/dashboard_summary_model.dart';
-import 'package:kita_kerja/models/report_model.dart';
+import 'package:kita_kerja/models/user_model.dart';
 import 'package:kita_kerja/widgets/neo_components.dart';
 import 'package:kita_kerja/widgets/neo_charts.dart';
+import 'package:kita_kerja/widgets/quick_task_balancing_dialog.dart';
 import 'package:provider/provider.dart';
 import 'package:toastification/toastification.dart';
 
@@ -260,7 +261,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildAdminDashboard(DashboardSummaryModel data) {
+  Widget _buildAdminDashboard(
+    DashboardSummaryModel data,
+    DashboardController controller,
+    AuthController auth,
+  ) {
     final overloaded = data.overloadedEmployee;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,11 +274,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (overloaded != null) ...[
           NeoAlert.danger(
             text: 'Beban kerja melebihi kapasitas: ${overloaded.employeeName} (${overloaded.percentageText})',
-            action: NeoButton(
-              text: 'Atur Pekerjaan',
-              size: NeoButtonSize.sm,
-              variant: NeoButtonVariant.neutral,
-              onPressed: () => Navigator.pushReplacementNamed(context, '/pekerjaan'),
+            action: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                NeoButton(
+                  text: 'Seimbangkan Tugas',
+                  icon: const Icon(Icons.sync_alt, size: 16),
+                  size: NeoButtonSize.sm,
+                  variant: NeoButtonVariant.primary,
+                  onPressed: () => _openTaskBalancingDialog(
+                    context,
+                    overloaded,
+                    controller.balanceCandidates,
+                    controller,
+                    auth.currentUser,
+                  ),
+                ),
+                NeoButton(
+                  text: 'Atur Pekerjaan',
+                  size: NeoButtonSize.sm,
+                  variant: NeoButtonVariant.neutral,
+                  onPressed: () => Navigator.pushReplacementNamed(context, '/pekerjaan'),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 24),
@@ -344,7 +369,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             color: Utils.neoBlack,
                           ),
                         ),
-                        const NeoTag(label: 'PERIODE BERJALAN'),
+                        Row(
+                          children: [
+                            NeoButton(
+                              text: 'Tarik Snapshot',
+                              icon: const Icon(Icons.camera_alt_outlined, size: 14),
+                              size: NeoButtonSize.sm,
+                              variant: NeoButtonVariant.neutral,
+                              onPressed: () async {
+                                final ok = await controller.triggerWorkloadSnapshot(auth.currentUser);
+                                if (!mounted) return;
+                                if (ok) {
+                                  Utils.toast(
+                                    context,
+                                    'Snapshot beban kerja periodik berhasil disimpan!',
+                                    ToastificationType.success,
+                                    Icons.check,
+                                    Utils.neoGreen,
+                                  );
+                                }
+                              },
+                            ),
+                            const SizedBox(width: 8),
+                            const NeoTag(label: 'PERIODE BERJALAN'),
+                          ],
+                        ),
                       ],
                     ),
                     const SizedBox(height: 20),
@@ -354,7 +403,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: Center(child: Text('Belum ada data beban kerja.')),
                       ),
                     ] else ...[
-                      ...data.workloadList.map((wl) => _buildWorkloadRow(wl)),
+                      ...data.workloadList.map((wl) => _buildWorkloadRow(wl, controller, auth)),
                     ],
                   ],
                 ),
@@ -433,11 +482,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildWorkloadRow(WorkloadModel wl) {
-    return NeoWorkloadMeter(
-      percentage: wl.percentage,
-      label: '${wl.employeeName} (${wl.departmentName})',
-      detailText: '${wl.assignedHours.toStringAsFixed(0)}j / ${wl.capacityHours.toStringAsFixed(0)}j Kapasitas (${wl.percentageText})',
+  Widget _buildWorkloadRow(
+    WorkloadModel wl,
+    DashboardController controller,
+    AuthController auth,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: NeoWorkloadMeter(
+              percentage: wl.percentage,
+              label: '${wl.employeeName} (${wl.departmentName})',
+              detailText:
+                  '${wl.assignedHours.toStringAsFixed(0)}j / ${wl.capacityHours.toStringAsFixed(0)}j Kapasitas (${wl.percentageText})',
+            ),
+          ),
+          if (wl.isOverload && !auth.isEmployee) ...[
+            const SizedBox(width: 12),
+            NeoButton(
+              text: 'Seimbangkan',
+              icon: const Icon(Icons.sync_alt, size: 14),
+              size: NeoButtonSize.sm,
+              variant: NeoButtonVariant.secondary,
+              onPressed: () => _openTaskBalancingDialog(
+                context,
+                wl,
+                controller.balanceCandidates,
+                controller,
+                auth.currentUser,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _openTaskBalancingDialog(
+    BuildContext context,
+    WorkloadModel sourceEmployee,
+    List<WorkloadModel> candidates,
+    DashboardController controller,
+    UserModel? user,
+  ) {
+    QuickTaskBalancingDialog.show(
+      context: context,
+      sourceEmployee: sourceEmployee,
+      candidateEmployees: candidates,
+      controller: controller,
+      currentUser: user,
     );
   }
 
@@ -839,7 +935,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final data = controller.dashboardData;
 
         return MainLayout(
-          title: isEmployee ? 'Dashboard Pribadi' : 'Dashboard Utama',
+          title: isEmployee ? 'Dashboard Pribadi' : (auth.isManager ? 'Dashboard Tim' : 'Dashboard Utama'),
           activeMenu: 'dashboard',
           child: controller.isLoading || data == null
               ? const Center(
@@ -889,7 +985,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         if (_dashboardTab == 0) ...[
                           isEmployee
                               ? _buildKaryawanPersonalDashboard(data, auth)
-                              : _buildAdminDashboard(data),
+                              : _buildAdminDashboard(data, controller, auth),
                         ] else ...[
                           _buildReportingDashboard(controller, auth),
                         ],

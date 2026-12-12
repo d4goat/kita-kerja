@@ -78,7 +78,7 @@ class NeoBarChart extends StatelessWidget {
                         subtitle!,
                         style: GoogleFonts.inter(
                           fontSize: 12,
-                          color: Utils.neoBlack.withOpacity(0.8),
+                          color: Utils.neoBlack.withValues(alpha: 0.8),
                         ),
                       ),
                     ],
@@ -137,7 +137,7 @@ class NeoBarChart extends StatelessWidget {
                                   children: List.generate(5, (index) {
                                     return Container(
                                       height: 1,
-                                      color: Utils.neoBlack.withOpacity(0.12),
+                                      color: Utils.neoBlack.withValues(alpha: 0.12),
                                     );
                                   }),
                                 ),
@@ -263,7 +263,7 @@ class NeoBarChart extends StatelessWidget {
   TextStyle get _axisStyle => GoogleFonts.spaceGrotesk(
         fontSize: 10,
         fontWeight: FontWeight.w600,
-        color: Utils.neoBlack.withOpacity(0.7),
+        color: Utils.neoBlack.withValues(alpha: 0.7),
       );
 
   Widget _buildLegendItem(String label, Color color) {
@@ -358,7 +358,7 @@ class NeoLineChart extends StatelessWidget {
                         subtitle!,
                         style: GoogleFonts.inter(
                           fontSize: 12,
-                          color: Utils.neoBlack.withOpacity(0.8),
+                          color: Utils.neoBlack.withValues(alpha: 0.8),
                         ),
                       ),
                     ],
@@ -472,7 +472,7 @@ class NeoLineChart extends StatelessWidget {
   TextStyle get _axisStyle => GoogleFonts.spaceGrotesk(
         fontSize: 10,
         fontWeight: FontWeight.w600,
-        color: Utils.neoBlack.withOpacity(0.7),
+        color: Utils.neoBlack.withValues(alpha: 0.7),
       );
 }
 
@@ -495,7 +495,7 @@ class _NeoLineChartPainter extends CustomPainter {
 
     // 1. Gambar Garis Grid Horizontal
     final gridPaint = Paint()
-      ..color = Utils.neoBlack.withOpacity(0.12)
+      ..color = Utils.neoBlack.withValues(alpha: 0.12)
       ..strokeWidth = 1.0;
 
     for (int i = 0; i <= 4; i++) {
@@ -531,8 +531,8 @@ class _NeoLineChartPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          lineColor.withOpacity(0.35),
-          lineColor.withOpacity(0.02),
+          lineColor.withValues(alpha: 0.35),
+          lineColor.withValues(alpha: 0.02),
         ],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawPath(path, fillPaint);
@@ -644,7 +644,7 @@ class NeoPieChart extends StatelessWidget {
               subtitle!,
               style: GoogleFonts.inter(
                 fontSize: 12,
-                color: Utils.neoBlack.withOpacity(0.8),
+                color: Utils.neoBlack.withValues(alpha: 0.8),
               ),
             ),
           ],
@@ -722,7 +722,7 @@ class NeoPieChart extends StatelessWidget {
               style: GoogleFonts.inter(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: Utils.neoBlack.withOpacity(0.7),
+                color: Utils.neoBlack.withValues(alpha: 0.7),
                 letterSpacing: 0.5,
               ),
             ),

@@ -233,9 +233,11 @@ class _MainLayoutState extends State<MainLayout> {
           text: 'Logout',
           variant: NeoButtonVariant.danger,
           size: NeoButtonSize.sm,
-          onPressed: () {
+          onPressed: () async {
+            final auth = Provider.of<AuthController>(context, listen: false);
             Navigator.pop(context);
-            Provider.of<AuthController>(context, listen: false).logout();
+            await auth.logout();
+            if (!context.mounted) return;
             Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
           },
         ),
@@ -380,23 +382,27 @@ class _MainLayoutState extends State<MainLayout> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'KerjaKita UMKM',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Utils.neoBlack,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'KerjaKita UMKM',
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Utils.neoBlack,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'v2.0 Neo-Brutalism',
-                            style: GoogleFonts.inter(fontSize: 11, color: Utils.neoBlack),
-                          ),
-                        ],
+                            Text(
+                              'v2.0 Neo-Brutalism',
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.inter(fontSize: 11, color: Utils.neoBlack),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

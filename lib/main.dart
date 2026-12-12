@@ -90,67 +90,14 @@ class MyApp extends StatelessWidget {
         ),
         initialRoute: '/',
         onGenerateRoute: (settings) {
-          Widget page;
-          switch (settings.name) {
-            case '/':
-            case '/splash':
-              page = const SplashScreen();
-              break;
-            case '/login':
-              page = const LoginScreen();
-              break;
-            case '/register':
-              page = const RegisterScreen();
-              break;
-            case '/forgot-password':
-              page = const ForgotPasswordScreen();
-              break;
-            case '/forgot-password-success':
-              page = const ForgotPasswordSuccessScreen();
-              break;
-            case '/dashboard':
-              page = const DashboardScreen();
-              break;
-            case '/pengaturan':
-            case '/settings':
-              final initialTab = (settings.arguments is int) ? (settings.arguments as int) : 0;
-              page = SettingsScreen(initialTab: initialTab);
-              break;
-            case '/master-data':
-              page = const SettingsScreen(initialTab: 1);
-              break;
-            case '/profile':
-              page = const SettingsScreen(initialTab: 0);
-              break;
-            case '/karyawan':
-              page = const KaryawanScreen();
-              break;
-            case '/karyawan-form':
-              final args = settings.arguments as Map<String, dynamic>?;
-              page = KaryawanFormScreen(employeeToEdit: args);
-              break;
-            case '/kehadiran':
-              page = const KehadiranScreen();
-              break;
-            case '/pekerjaan':
-              page = const PekerjaanScreen();
-              break;
-            case '/pekerjaan-form':
-              final args = settings.arguments as Map<String, dynamic>?;
-              page = PekerjaanFormScreen(taskToEdit: args);
-              break;
-            case '/user-list':
-              page = const UserListScreen();
-              break;
-            default:
-              page = const LoginScreen();
-          }
-
           return PageRouteBuilder(
             settings: settings,
             transitionDuration: const Duration(milliseconds: 2400),
             reverseTransitionDuration: const Duration(milliseconds: 2200),
-            pageBuilder: (context, animation, secondaryAnimation) => page,
+            pageBuilder: (context, animation, secondaryAnimation) {
+              final auth = Provider.of<AuthController>(context, listen: false);
+              return resolveGuardedRoute(settings, auth);
+            },
             transitionsBuilder: (context, animation, secondaryAnimation, child) {
               return Stack(
                 fit: StackFit.expand,
@@ -172,5 +119,70 @@ class MyApp extends StatelessWidget {
         },
       ),
     );
+  }
+
+  static const Set<String> _publicRoutes = {
+    '/',
+    '/splash',
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/forgot-password-success',
+  };
+
+  /// Memastikan rute hanya dapat diakses sesuai status autentikasi & cakupan role (PRD Sec 9).
+  static Widget resolveGuardedRoute(RouteSettings settings, AuthController auth) {
+    final name = settings.name ?? '/';
+    if (!auth.isVerified && !_publicRoutes.contains(name)) {
+      return const LoginScreen();
+    }
+
+    switch (name) {
+      case '/':
+      case '/splash':
+        return const SplashScreen();
+      case '/login':
+        return const LoginScreen();
+      case '/register':
+        return const RegisterScreen();
+      case '/forgot-password':
+        return const ForgotPasswordScreen();
+      case '/forgot-password-success':
+        return const ForgotPasswordSuccessScreen();
+      case '/dashboard':
+        return const DashboardScreen();
+      case '/pengaturan':
+      case '/settings':
+        final initialTab = (settings.arguments is int) ? (settings.arguments as int) : 0;
+        return SettingsScreen(initialTab: initialTab);
+      case '/master-data':
+        if (auth.isEmployee) return const KehadiranScreen();
+        return const SettingsScreen(initialTab: 1);
+      case '/profile':
+        return const SettingsScreen(initialTab: 0);
+      case '/karyawan':
+        return const KaryawanScreen();
+      case '/karyawan-form':
+        if (!auth.isAdmin) {
+          return auth.isEmployee ? const KehadiranScreen() : const DashboardScreen();
+        }
+        final args = settings.arguments as Map<String, dynamic>?;
+        return KaryawanFormScreen(employeeToEdit: args);
+      case '/kehadiran':
+        return const KehadiranScreen();
+      case '/pekerjaan':
+        return const PekerjaanScreen();
+      case '/pekerjaan-form':
+        if (auth.isEmployee) return const KehadiranScreen();
+        final args = settings.arguments as Map<String, dynamic>?;
+        return PekerjaanFormScreen(taskToEdit: args);
+      case '/user-list':
+        if (!auth.isAdmin) {
+          return auth.isEmployee ? const KehadiranScreen() : const DashboardScreen();
+        }
+        return const UserListScreen();
+      default:
+        return const LoginScreen();
+    }
   }
 }

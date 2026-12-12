@@ -1,9 +1,32 @@
+import 'package:bcrypt/bcrypt.dart';
 import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/core/database/koneksi.dart';
 import 'package:kita_kerja/models/employee_model.dart';
 
 class EmployeeRepository {
-  static final List<EmployeeModel> _fallbackEmployees = [
+  static bool isEmailInactive(String email) {
+    final lower = email.toLowerCase().trim();
+    return _fallbackEmployees.any(
+      (e) => e.email.toLowerCase().trim() == lower && e.status.toLowerCase() != 'active',
+    );
+  }
+  static List<int> getFallbackSupervisedIds(int supervisorId) {
+    final ids = _fallbackEmployees
+        .where((e) => e.supervisorId == supervisorId || e.id == supervisorId)
+        .map((e) => e.id)
+        .toList();
+    return ids;
+  }
+
+  static void resetFallbackData() {
+    _fallbackEmployees
+      ..clear()
+      ..addAll(_seedFallbackEmployees());
+  }
+
+  static final List<EmployeeModel> _fallbackEmployees = _seedFallbackEmployees();
+
+  static List<EmployeeModel> _seedFallbackEmployees() => [
     EmployeeModel(
       id: 1,
       userId: 1,
@@ -129,6 +152,7 @@ class EmployeeRepository {
     int? departmentId,
     String? status,
     int? supervisorId,
+    int? employeeId,
     int page = 1,
     int pageSize = 10,
   }) async {
@@ -156,6 +180,11 @@ class EmployeeRepository {
         if (supervisorId != null && supervisorId > 0) {
           conditions.add('(es.supervisor_id = :supervisor_id OR e.id = :supervisor_id)');
           params['supervisor_id'] = supervisorId;
+        }
+
+        if (employeeId != null && employeeId > 0) {
+          conditions.add('e.id = :emp_id');
+          params['emp_id'] = employeeId;
         }
 
         String whereClause = conditions.isNotEmpty ? 'WHERE ${conditions.join(" AND ")}' : '';
@@ -207,7 +236,8 @@ class EmployeeRepository {
         bool matchDept = departmentId == null || departmentId == 0 || e.departmentId == departmentId;
         bool matchStatus = status == null || status == 'all' || e.status == status;
         bool matchSup = supervisorId == null || supervisorId == 0 || e.supervisorId == supervisorId || e.id == supervisorId;
-        return matchSearch && matchDept && matchStatus && matchSup;
+        bool matchEmp = employeeId == null || employeeId == 0 || e.id == employeeId;
+        return matchSearch && matchDept && matchStatus && matchSup && matchEmp;
       }).toList();
       return {'total': filtered.length, 'data': filtered};
     }
@@ -263,7 +293,8 @@ class EmployeeRepository {
           }
 
           if (password != null && password.trim().isNotEmpty) {
-            await conn.execute(
+            final hashedPassword = BCrypt.hashpw(password.trim(), BCrypt.gensalt());
+            final userRes = await conn.execute(
               '''
               INSERT INTO users (role_id, name, email, password, phone, status)
               VALUES (3, :name, :email, :password, :phone, :status)
@@ -271,11 +302,18 @@ class EmployeeRepository {
               {
                 'name': fullName,
                 'email': email,
-                'password': password.trim(),
+                'password': hashedPassword,
                 'phone': phone,
                 'status': status,
               },
             );
+            final newUserId = userRes.lastInsertID.toInt();
+            if (newUserId > 0 && newEmpId > 0) {
+              await conn.execute(
+                'UPDATE employees SET user_id = :user_id WHERE id = :emp_id',
+                {'user_id': newUserId, 'emp_id': newEmpId},
+              );
+            }
           }
         });
         return true;
@@ -356,6 +394,16 @@ class EmployeeRepository {
           );
 
           await conn.execute(
+            '''
+            UPDATE users u
+            INNER JOIN employees e ON (e.user_id = u.id OR e.email = u.email)
+            SET u.status = :status
+            WHERE e.id = :id
+            ''',
+            {'id': id, 'status': status},
+          );
+
+          await conn.execute(
             'DELETE FROM employee_supervisors WHERE employee_id = :id',
             {'id': id},
           );
@@ -409,6 +457,36 @@ class EmployeeRepository {
     }
   }
 
+  static String formatNextEmployeeCode(Iterable<String> existingCodes) {
+    int maxNum = 0;
+    final regex = RegExp(r'(\d+)$');
+    for (final code in existingCodes) {
+      final match = regex.firstMatch(code.trim());
+      if (match != null) {
+        final numVal = int.tryParse(match.group(1)!) ?? 0;
+        if (numVal > maxNum) maxNum = numVal;
+      }
+    }
+    return 'EMP${(maxNum + 1).toString().padLeft(3, '0')}';
+  }
+
+  Future<String> getNextEmployeeCode() async {
+    try {
+      var connection = await DatabaseConnection.getConnection();
+      try {
+        final results = await connection.execute('SELECT employee_code FROM employees');
+        return formatNextEmployeeCode(
+          results.rows.map((r) => r.assoc()['employee_code']?.toString() ?? ''),
+        );
+      } finally {
+        await connection.close();
+      }
+    } catch (err) {
+      Utils.logger.w('Fallback getNextEmployeeCode: $err');
+      return formatNextEmployeeCode(_fallbackEmployees.map((e) => e.employeeCode));
+    }
+  }
+
   Future<List<Map<String, dynamic>>> getSupervisors() async {
     try {
       var connection = await DatabaseConnection.getConnection();
@@ -427,12 +505,15 @@ class EmployeeRepository {
       }
     } catch (err) {
       Utils.logger.w('getSupervisors fallback: $err');
-      return _fallbackEmployees.map((e) => {
-        'id': e.id,
-        'employee_code': e.employeeCode,
-        'full_name': e.fullName,
-        'position_name': e.positionName,
-      }).toList();
+      return _fallbackEmployees
+          .where((e) => e.status == 'active')
+          .map((e) => {
+                'id': e.id,
+                'employee_code': e.employeeCode,
+                'full_name': e.fullName,
+                'position_name': e.positionName,
+              })
+          .toList();
     }
   }
 
@@ -441,10 +522,21 @@ class EmployeeRepository {
     try {
       var connection = await DatabaseConnection.getConnection();
       try {
-        await connection.execute(
-          'UPDATE employees SET status = :status WHERE id = :id',
-          {'id': id, 'status': nextStatus},
-        );
+        await connection.transactional((conn) async {
+          await conn.execute(
+            'UPDATE employees SET status = :status WHERE id = :id',
+            {'id': id, 'status': nextStatus},
+          );
+          await conn.execute(
+            '''
+            UPDATE users u
+            INNER JOIN employees e ON (e.user_id = u.id OR e.email = u.email)
+            SET u.status = :status
+            WHERE e.id = :id
+            ''',
+            {'id': id, 'status': nextStatus},
+          );
+        });
         return true;
       } finally {
         await connection.close();
@@ -471,6 +563,8 @@ class EmployeeRepository {
           workScheduleName: prev.workScheduleName,
           joinDate: prev.joinDate,
           status: nextStatus,
+          supervisorId: prev.supervisorId,
+          supervisorName: prev.supervisorName,
         );
       }
       return true;

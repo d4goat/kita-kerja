@@ -95,11 +95,43 @@ class _PekerjaanFormScreenState extends State<PekerjaanFormScreen> {
   }
 
   Future<void> _loadDropdownData() async {
+    final currentUser = context.read<AuthController>().currentUser;
     final masterRepo = MasterDataRepository();
-    final categories = (await masterRepo.getJobCategories()).map((e) => e.toMap()).toList();
+    final supId = (currentUser != null && currentUser.isManager) ? currentUser.employeeId : null;
     final empRepo = EmployeeRepository();
-    final empResult = await empRepo.getEmployees(status: 'active', pageSize: 100);
+
+    final results = await Future.wait<dynamic>([
+      masterRepo.getJobCategories(),
+      empRepo.getEmployees(
+        status: 'active',
+        supervisorId: supId,
+        pageSize: 100,
+      ),
+    ]);
+
+    final rawCategories =
+        (results[0] as List).map((e) => (e as dynamic).toMap() as Map<String, dynamic>).toList();
+    final categories = rawCategories.where((c) {
+      final active = (c['status']?.toString() ?? 'active').toLowerCase() == 'active';
+      final isCurrent = isEdit && _selectedCategoryId != null && c['id'] == _selectedCategoryId;
+      return active || isCurrent;
+    }).toList();
+
+    final empResult = results[1] as Map<String, dynamic>;
     final employees = (empResult['data'] as List<EmployeeModel>).map((e) => e.toMap()).toList();
+    if (isEdit &&
+        _selectedAssignedTo != null &&
+        !employees.any((e) => e['id'] == _selectedAssignedTo)) {
+      final prevName = widget.taskToEdit!['assigned_to_name']?.toString();
+      final prevCode = widget.taskToEdit!['employee_code']?.toString() ?? '-';
+      employees.add({
+        'id': _selectedAssignedTo,
+        'full_name': (prevName != null && prevName.isNotEmpty)
+            ? '$prevName (Nonaktif)'
+            : 'Karyawan #$_selectedAssignedTo (Nonaktif)',
+        'employee_code': prevCode,
+      });
+    }
 
     if (!mounted) return;
     setState(() {
@@ -302,9 +334,18 @@ class _PekerjaanFormScreenState extends State<PekerjaanFormScreen> {
                                   const SizedBox(height: 6),
                                   DropdownButtonFormField<int>(
                                     initialValue: _selectedCategoryId,
+                                    isExpanded: true,
                                     dropdownColor: Utils.neoCream,
                                     decoration: _dropdownDecoration(),
-                                    items: _categories.map((c) => DropdownMenuItem<int>(value: c['id'] as int, child: Text(c['name'].toString()))).toList(),
+                                    items: _categories
+                                        .map((c) => DropdownMenuItem<int>(
+                                              value: c['id'] as int,
+                                              child: Text(
+                                                c['name'].toString(),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ))
+                                        .toList(),
                                     onChanged: (val) => setState(() => _selectedCategoryId = val),
                                   ),
                                 ],
@@ -322,12 +363,18 @@ class _PekerjaanFormScreenState extends State<PekerjaanFormScreen> {
                                   const SizedBox(height: 6),
                                   DropdownButtonFormField<int>(
                                     initialValue: _selectedAssignedTo,
+                                    isExpanded: true,
                                     dropdownColor: Utils.neoCream,
                                     decoration: _dropdownDecoration(),
-                                    items: _employees.map((e) => DropdownMenuItem<int>(
-                                      value: e['id'] as int,
-                                      child: Text('${e['full_name']} (${e['employee_code']})'),
-                                    )).toList(),
+                                    items: _employees
+                                        .map((e) => DropdownMenuItem<int>(
+                                              value: e['id'] as int,
+                                              child: Text(
+                                                '${e['full_name']} (${e['employee_code']})',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ))
+                                        .toList(),
                                     onChanged: (val) => setState(() => _selectedAssignedTo = val),
                                   ),
                                 ],

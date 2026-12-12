@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kita_kerja/core/services/audit_log_service.dart';
 import 'package:kita_kerja/models/attendance_model.dart';
 import 'package:kita_kerja/models/master_data_model.dart';
 import 'package:kita_kerja/models/user_model.dart';
@@ -131,6 +132,15 @@ class AttendanceController extends ChangeNotifier {
         notes: notes,
       );
       if (ok) {
+        final matches = _attendances.where((a) => a.id == id);
+        final name = matches.isEmpty ? 'karyawan #$id' : matches.first.employeeName;
+        await AuditLogService.record(
+          action: 'CORRECT',
+          tableName: 'attendances',
+          recordId: id,
+          description:
+              'Mengoreksi presensi $name tanggal $attendanceDate menjadi $status.',
+        );
         await loadAttendances(currentUser);
       }
       return ok;
