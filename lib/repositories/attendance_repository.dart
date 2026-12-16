@@ -2,8 +2,21 @@ import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/core/database/koneksi.dart';
 import 'package:kita_kerja/models/attendance_model.dart';
 import 'package:kita_kerja/models/master_data_model.dart';
+import 'package:kita_kerja/repositories/employee_repository.dart';
 
 class AttendanceRepository {
+  static String? toMysqlDateTime(String date, String time) {
+    final t = time.trim();
+    if (t.isEmpty || t == '-') return null;
+    if (t.contains(' ')) {
+      final parts = t.split(' ');
+      final timePart = parts[1].length == 5 ? '${parts[1]}:00' : parts[1];
+      return '${parts[0]} $timePart';
+    }
+    final cleanTime = t.length == 5 ? '$t:00' : (t.length >= 8 ? t.substring(0, 8) : '$t:00');
+    return '${date.trim()} $cleanTime';
+  }
+
   // In-memory cache for offline demo / testing
   static final List<AttendanceModel> _fallbackAttendances = [
     AttendanceModel(
@@ -91,18 +104,25 @@ class AttendanceRepository {
 
         if (supervisorId != null && supervisorId > 0) {
           joinSupervisor = 'LEFT JOIN employee_supervisors es ON a.employee_id = es.employee_id';
-          conditions.add('(es.supervisor_id = :sup_id OR a.employee_id = :sup_id)');
+          conditions.add(
+            '(es.supervisor_id = :sup_id OR a.employee_id = :sup_id)',
+          );
           params['sup_id'] = supervisorId;
         }
 
         if (search != null && search.trim().isNotEmpty) {
-          conditions.add('(e.full_name LIKE :search OR e.employee_code LIKE :search)');
+          conditions.add(
+            '(e.full_name LIKE :search OR e.employee_code LIKE :search)',
+          );
           params['search'] = '%${search.trim()}%';
         }
 
-        String whereClause = conditions.isNotEmpty ? 'WHERE ${conditions.join(" AND ")}' : '';
+        String whereClause = conditions.isNotEmpty
+            ? 'WHERE ${conditions.join(" AND ")}'
+            : '';
 
-        String query = '''
+        String query =
+            '''
           SELECT 
             a.id, a.employee_id, a.attendance_date, a.clock_in, a.clock_out, a.working_minutes, a.overtime_minutes, a.status, a.notes,
             e.full_name AS employee_name, e.employee_code, d.name AS department_name
@@ -122,7 +142,17 @@ class AttendanceRepository {
       }
     } catch (err) {
       Utils.logger.w('MySQL Attendances Fallback: $err');
-      return List<AttendanceModel>.from(_fallbackAttendances);
+      final supervisedIds = (supervisorId != null && supervisorId > 0)
+          ? EmployeeRepository.getFallbackSupervisedIds(supervisorId)
+          : null;
+      final q = search?.trim().toLowerCase() ?? '';
+      return _fallbackAttendances.where((a) {
+        final matchSup = supervisedIds == null || supervisedIds.contains(a.employeeId);
+        final matchSearch = q.isEmpty ||
+            a.employeeName.toLowerCase().contains(q) ||
+            a.employeeCode.toLowerCase().contains(q);
+        return matchSup && matchSearch;
+      }).toList();
     }
   }
 
@@ -266,8 +296,10 @@ class AttendanceRepository {
     } catch (err) {
       Utils.logger.w('Fallback getScheduleByAttendanceId: $err');
       try {
-        final att = _fallbackAttendances.firstWhere((a) => a.id == attendanceId);
-        return getEmployeeSchedule(att.employeeId);
+        final att = _fallbackAttendances.firstWhere(
+          (a) => a.id == attendanceId,
+        );
+        return await getEmployeeSchedule(att.employeeId);
       } catch (_) {
         return getEmployeeSchedule(1);
       }
@@ -294,10 +326,13 @@ class AttendanceRepository {
     final totalNowMin = now.hour * 60 + now.minute;
     const toleranceMinutes = 15; // Batas toleransi keterlambatan standar
 
-    final bool isLate = totalNowMin > (totalScheduledStartMin + toleranceMinutes);
+    final bool isLate =
+        totalNowMin > (totalScheduledStartMin + toleranceMinutes);
     final String status = isLate ? 'late' : 'present';
     final int lateMinutes = isLate ? (totalNowMin - totalScheduledStartMin) : 0;
-    final String defaultNotes = isLate ? 'Terlambat $lateMinutes menit' : 'Tepat Waktu';
+    final String defaultNotes = isLate
+        ? 'Terlambat $lateMinutes menit'
+        : 'Tepat Waktu';
 
     try {
       var connection = await DatabaseConnection.getConnection();
@@ -358,7 +393,8 @@ class AttendanceRepository {
     // Ambil jadwal kerja karyawan untuk kalkulasi dinamis
     final schedule = await getEmployeeSchedule(employeeId);
     final breakMinutes = schedule?.breakMinutes ?? 60;
-    final standardWorkingMinutes = ((schedule?.workingHours ?? 8.0) * 60).round();
+    final standardWorkingMinutes = ((schedule?.workingHours ?? 8.0) * 60)
+        .round();
 
     try {
       var connection = await DatabaseConnection.getConnection();
@@ -375,18 +411,22 @@ class AttendanceRepository {
 
         int workingMinutes = standardWorkingMinutes;
         int overtimeMinutes = 0;
-        if (currentRes.rows.isNotEmpty) {
-          final cInStr = currentRes.rows.first.assoc()['clock_in'];
-          if (cInStr != null && cInStr.isNotEmpty) {
-            final parsedIn = DateTime.tryParse(cInStr);
-            if (parsedIn != null) {
-              final elapsed = now.difference(parsedIn).inMinutes;
-              workingMinutes = elapsed > breakMinutes ? (elapsed - breakMinutes) : elapsed;
-              if (workingMinutes < 0) workingMinutes = 0;
-              if (workingMinutes > standardWorkingMinutes) {
-                overtimeMinutes = workingMinutes - standardWorkingMinutes;
-              }
-            }
+        if (currentRes.rows.isEmpty) {
+          return false;
+        }
+        final cInStr = currentRes.rows.first.assoc()['clock_in'];
+        if (cInStr == null || cInStr.isEmpty || cInStr == '-') {
+          return false;
+        }
+        final parsedIn = DateTime.tryParse(cInStr);
+        if (parsedIn != null) {
+          final elapsed = now.difference(parsedIn).inMinutes;
+          workingMinutes = elapsed > breakMinutes
+              ? (elapsed - breakMinutes)
+              : elapsed;
+          if (workingMinutes < 0) workingMinutes = 0;
+          if (workingMinutes > standardWorkingMinutes) {
+            overtimeMinutes = workingMinutes - standardWorkingMinutes;
           }
         }
 
@@ -423,45 +463,58 @@ class AttendanceRepository {
       final existingIndex = _fallbackAttendances.indexWhere(
         (a) => a.employeeId == employeeId && a.attendanceDate == todayStr,
       );
-      if (existingIndex >= 0) {
-        final prev = _fallbackAttendances[existingIndex];
-        int workingMinutes = standardWorkingMinutes;
-        int overtimeMinutes = 0;
-
-        if (prev.clockIn.isNotEmpty && prev.clockIn != '-') {
-          try {
-            final parts = prev.clockIn.split(':').map((e) => int.parse(e.trim())).toList();
-            final inTime = DateTime(now.year, now.month, now.day, parts[0], parts[1]);
-            final elapsed = now.difference(inTime).inMinutes;
-            workingMinutes = elapsed > breakMinutes ? (elapsed - breakMinutes) : elapsed;
-            if (workingMinutes < 0) workingMinutes = 0;
-            if (workingMinutes > standardWorkingMinutes) {
-              overtimeMinutes = workingMinutes - standardWorkingMinutes;
-            }
-          } catch (_) {}
-        }
-
-        String? finalNotes = notes ?? prev.notes;
-        if ((notes == null || notes.isEmpty) && overtimeMinutes > 0) {
-          finalNotes = 'Lembur $overtimeMinutes menit';
-        }
-
-        _fallbackAttendances[existingIndex] = AttendanceModel(
-          id: prev.id,
-          employeeId: prev.employeeId,
-          employeeName: prev.employeeName,
-          employeeCode: prev.employeeCode,
-          departmentName: prev.departmentName,
-          attendanceDate: prev.attendanceDate,
-          clockIn: prev.clockIn,
-          clockOut:
-              '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
-          workingMinutes: workingMinutes,
-          overtimeMinutes: overtimeMinutes,
-          status: prev.status,
-          notes: finalNotes,
-        );
+      if (existingIndex < 0) {
+        return false;
       }
+      final prev = _fallbackAttendances[existingIndex];
+      if (prev.clockIn.isEmpty || prev.clockIn == '-') {
+        return false;
+      }
+      int workingMinutes = standardWorkingMinutes;
+      int overtimeMinutes = 0;
+
+      try {
+        final parts = prev.clockIn
+            .split(':')
+            .map((e) => int.parse(e.trim()))
+            .toList();
+        final inTime = DateTime(
+          now.year,
+          now.month,
+          now.day,
+          parts[0],
+          parts[1],
+        );
+        final elapsed = now.difference(inTime).inMinutes;
+        workingMinutes = elapsed > breakMinutes
+            ? (elapsed - breakMinutes)
+            : elapsed;
+        if (workingMinutes < 0) workingMinutes = 0;
+        if (workingMinutes > standardWorkingMinutes) {
+          overtimeMinutes = workingMinutes - standardWorkingMinutes;
+        }
+      } catch (_) {}
+
+      String? finalNotes = notes ?? prev.notes;
+      if ((notes == null || notes.isEmpty) && overtimeMinutes > 0) {
+        finalNotes = 'Lembur $overtimeMinutes menit';
+      }
+
+      _fallbackAttendances[existingIndex] = AttendanceModel(
+        id: prev.id,
+        employeeId: prev.employeeId,
+        employeeName: prev.employeeName,
+        employeeCode: prev.employeeCode,
+        departmentName: prev.departmentName,
+        attendanceDate: prev.attendanceDate,
+        clockIn: prev.clockIn,
+        clockOut:
+            '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+        workingMinutes: workingMinutes,
+        overtimeMinutes: overtimeMinutes,
+        status: prev.status,
+        notes: finalNotes,
+      );
       return true;
     }
   }
@@ -477,22 +530,36 @@ class AttendanceRepository {
     // Ambil jadwal kerja spesifik berdasarkan attendance id
     final schedule = await getScheduleByAttendanceId(id);
     final breakMinutes = schedule?.breakMinutes ?? 60;
-    final standardWorkingMinutes = ((schedule?.workingHours ?? 8.0) * 60).round();
+    final standardWorkingMinutes = ((schedule?.workingHours ?? 8.0) * 60)
+        .round();
 
     int workingMinutes = 0;
     int overtimeMinutes = 0;
 
-    if (clockIn.isNotEmpty && clockIn != '-' && clockOut.isNotEmpty && clockOut != '-') {
+    if (clockIn.isNotEmpty &&
+        clockIn != '-' &&
+        clockOut.isNotEmpty &&
+        clockOut != '-') {
       try {
         final inClean = clockIn.contains(' ') ? clockIn.split(' ')[1] : clockIn;
-        final outClean = clockOut.contains(' ') ? clockOut.split(' ')[1] : clockOut;
-        final inParts = inClean.split(':').map((e) => int.parse(e.trim())).toList();
-        final outParts = outClean.split(':').map((e) => int.parse(e.trim())).toList();
+        final outClean = clockOut.contains(' ')
+            ? clockOut.split(' ')[1]
+            : clockOut;
+        final inParts = inClean
+            .split(':')
+            .map((e) => int.parse(e.trim()))
+            .toList();
+        final outParts = outClean
+            .split(':')
+            .map((e) => int.parse(e.trim()))
+            .toList();
         final totalInMin = inParts[0] * 60 + inParts[1];
         final totalOutMin = outParts[0] * 60 + outParts[1];
         if (totalOutMin >= totalInMin) {
           final elapsed = totalOutMin - totalInMin;
-          workingMinutes = elapsed > breakMinutes ? (elapsed - breakMinutes) : elapsed;
+          workingMinutes = elapsed > breakMinutes
+              ? (elapsed - breakMinutes)
+              : elapsed;
           if (workingMinutes < 0) workingMinutes = 0;
           if (workingMinutes > standardWorkingMinutes) {
             overtimeMinutes = workingMinutes - standardWorkingMinutes;
@@ -520,8 +587,8 @@ class AttendanceRepository {
           {
             'id': id,
             'att_date': attendanceDate,
-            'clock_in': (clockIn == '-' || clockIn.isEmpty) ? null : clockIn,
-            'clock_out': (clockOut == '-' || clockOut.isEmpty) ? null : clockOut,
+            'clock_in': toMysqlDateTime(attendanceDate, clockIn),
+            'clock_out': toMysqlDateTime(attendanceDate, clockOut),
             'working_minutes': workingMinutes,
             'overtime_minutes': overtimeMinutes,
             'status': status,

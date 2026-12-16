@@ -3,12 +3,14 @@ class PositionModel {
   final String name;
   final String description;
   final String status;
+  final int usedCount;
 
   PositionModel({
     required this.id,
     required this.name,
     this.description = '',
     this.status = 'active',
+    this.usedCount = 0,
   });
 
   bool get isActive => status == 'active';
@@ -19,6 +21,7 @@ class PositionModel {
       name: map['name']?.toString() ?? '',
       description: map['description']?.toString() ?? '',
       status: map['status']?.toString() ?? 'active',
+      usedCount: int.tryParse(map['used_count']?.toString() ?? '') ?? 0,
     );
   }
 
@@ -27,6 +30,7 @@ class PositionModel {
     'name': name,
     'description': description,
     'status': status,
+    'used_count': usedCount,
   };
 }
 
@@ -35,12 +39,14 @@ class DepartmentModel {
   final String name;
   final String description;
   final String status;
+  final int usedCount;
 
   DepartmentModel({
     required this.id,
     required this.name,
     this.description = '',
     this.status = 'active',
+    this.usedCount = 0,
   });
 
   bool get isActive => status == 'active';
@@ -51,6 +57,7 @@ class DepartmentModel {
       name: map['name']?.toString() ?? '',
       description: map['description']?.toString() ?? '',
       status: map['status']?.toString() ?? 'active',
+      usedCount: int.tryParse(map['used_count']?.toString() ?? '') ?? 0,
     );
   }
 
@@ -59,6 +66,7 @@ class DepartmentModel {
     'name': name,
     'description': description,
     'status': status,
+    'used_count': usedCount,
   };
 }
 
@@ -67,12 +75,14 @@ class JobCategoryModel {
   final String name;
   final String description;
   final String status;
+  final int usedCount;
 
   JobCategoryModel({
     required this.id,
     required this.name,
     this.description = '',
     this.status = 'active',
+    this.usedCount = 0,
   });
 
   bool get isActive => status == 'active';
@@ -83,6 +93,7 @@ class JobCategoryModel {
       name: map['name']?.toString() ?? '',
       description: map['description']?.toString() ?? '',
       status: map['status']?.toString() ?? 'active',
+      usedCount: int.tryParse(map['used_count']?.toString() ?? '') ?? 0,
     );
   }
 
@@ -91,6 +102,7 @@ class JobCategoryModel {
     'name': name,
     'description': description,
     'status': status,
+    'used_count': usedCount,
   };
 }
 
@@ -99,12 +111,14 @@ class SalaryTypeModel {
   final String name;
   final String description;
   final String status;
+  final int usedCount;
 
   SalaryTypeModel({
     required this.id,
     required this.name,
     this.description = '',
     this.status = 'active',
+    this.usedCount = 0,
   });
 
   bool get isActive => status == 'active';
@@ -115,6 +129,7 @@ class SalaryTypeModel {
       name: map['name']?.toString() ?? '',
       description: map['description']?.toString() ?? '',
       status: map['status']?.toString() ?? 'active',
+      usedCount: int.tryParse(map['used_count']?.toString() ?? '') ?? 0,
     );
   }
 
@@ -123,6 +138,7 @@ class SalaryTypeModel {
     'name': name,
     'description': description,
     'status': status,
+    'used_count': usedCount,
   };
 }
 
@@ -134,6 +150,7 @@ class WorkScheduleModel {
   final int breakMinutes;
   final double workingHours;
   final String status;
+  final int usedCount;
 
   WorkScheduleModel({
     required this.id,
@@ -143,6 +160,7 @@ class WorkScheduleModel {
     this.breakMinutes = 60,
     required this.workingHours,
     this.status = 'active',
+    this.usedCount = 0,
   });
 
   bool get isActive => status == 'active';
@@ -156,6 +174,7 @@ class WorkScheduleModel {
       breakMinutes: int.tryParse(map['break_minutes']?.toString() ?? '') ?? 60,
       workingHours: double.tryParse(map['working_hours']?.toString() ?? '') ?? 8.0,
       status: map['status']?.toString() ?? 'active',
+      usedCount: int.tryParse(map['used_count']?.toString() ?? '') ?? 0,
     );
   }
 
@@ -167,5 +186,6 @@ class WorkScheduleModel {
     'break_minutes': breakMinutes,
     'working_hours': workingHours,
     'status': status,
+    'used_count': usedCount,
   };
 }

@@ -192,13 +192,22 @@ class _KehadiranScreenState extends State<KehadiranScreen> {
                         onPressed: () async {
                           if (user == null) return;
                           final ok = await controller.clockOut(user);
-                          if (ok && mounted) {
+                          if (!mounted) return;
+                          if (ok) {
                             Utils.toast(
                               context,
                               'Pulang kerja tercatat pukul ${_formatCurrentTime()}',
                               ToastificationType.success,
                               Icons.check,
                               Utils.neoGreen,
+                            );
+                          } else {
+                            Utils.toast(
+                              context,
+                              'Gagal Pulang Kerja: lakukan Masuk Kerja terlebih dahulu.',
+                              ToastificationType.warning,
+                              Icons.warning,
+                              Utils.neoYellow,
                             );
                           }
                         },

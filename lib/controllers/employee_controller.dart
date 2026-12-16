@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kita_kerja/core/services/audit_log_service.dart';
 import 'package:kita_kerja/models/employee_model.dart';
 import 'package:kita_kerja/models/user_model.dart';
 import 'package:kita_kerja/repositories/employee_repository.dart';
@@ -63,11 +64,15 @@ class EmployeeController extends ChangeNotifier {
       final supId = (_currentUser != null && _currentUser!.isManager)
           ? _currentUser!.employeeId
           : null;
+      final empId = (_currentUser != null && _currentUser!.isEmployee)
+          ? (_currentUser!.employeeId ?? 3)
+          : null;
       final result = await _repository.getEmployees(
         search: _searchQuery,
         departmentId: _selectedDepartmentId > 0 ? _selectedDepartmentId : null,
         status: _selectedStatus,
         supervisorId: supId,
+        employeeId: empId,
         page: _currentPage,
         pageSize: _pageSize,
       );
@@ -81,6 +86,10 @@ class EmployeeController extends ChangeNotifier {
 
   Future<List<Map<String, dynamic>>> getSupervisors() async {
     return await _repository.getSupervisors();
+  }
+
+  Future<String> getNextEmployeeCode() async {
+    return await _repository.getNextEmployeeCode();
   }
 
   Future<bool> addEmployee({
@@ -115,6 +124,11 @@ class EmployeeController extends ChangeNotifier {
         supervisorId: supervisorId,
       );
       if (success) {
+        await AuditLogService.record(
+          action: 'INSERT',
+          tableName: 'employees',
+          description: 'Menambahkan karyawan $fullName ($employeeCode).',
+        );
         await loadEmployees();
       }
       return success;
@@ -156,6 +170,12 @@ class EmployeeController extends ChangeNotifier {
         supervisorId: supervisorId,
       );
       if (success) {
+        await AuditLogService.record(
+          action: 'UPDATE',
+          tableName: 'employees',
+          recordId: id,
+          description: 'Mengubah data karyawan $fullName ($employeeCode).',
+        );
         await loadEmployees();
       }
       return success;
@@ -171,6 +191,16 @@ class EmployeeController extends ChangeNotifier {
     try {
       final success = await _repository.toggleEmployeeStatus(id, currentStatus);
       if (success) {
+        final matches = _employees.where((e) => e.id == id);
+        final name = matches.isEmpty ? 'karyawan #$id' : matches.first.fullName;
+        final deactivated = currentStatus == 'active';
+        await AuditLogService.record(
+          action: deactivated ? 'DEACTIVATE' : 'ACTIVATE',
+          tableName: 'employees',
+          recordId: id,
+          description:
+              '${deactivated ? 'Menonaktifkan' : 'Mengaktifkan'} karyawan $name.',
+        );
         await loadEmployees();
       }
       return success;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:kita_kerja/controllers/auth_controller.dart';
+import 'package:kita_kerja/controllers/dashboard_controller.dart';
 import 'package:kita_kerja/controllers/task_controller.dart';
 import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/layouts/main_layout.dart';
@@ -29,6 +30,10 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
         context,
         listen: false,
       ).loadTasks(auth.currentUser);
+      final dashCtrl = Provider.of<DashboardController>(context, listen: false);
+      if (dashCtrl.dashboardData == null) {
+        dashCtrl.loadDashboard(auth.currentUser);
+      }
     });
   }
 
@@ -349,7 +354,7 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: logs.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (ctx, idx) {
                           final log = logs[idx];
                           return Container(
@@ -413,7 +418,7 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
                                       'Dicatat oleh: ${log.employeeName ?? "Karyawan"} ${log.employeeCode != null ? "(${log.employeeCode})" : ""}',
                                       style: GoogleFonts.inter(
                                         fontSize: 11,
-                                        color: Utils.neoBlack.withOpacity(0.8),
+                                        color: Utils.neoBlack.withValues(alpha: 0.8),
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -538,7 +543,7 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
                       activeTrackColor: Utils.neoBlack,
                       inactiveTrackColor: Colors.grey.shade400,
                       thumbColor: Utils.neoYellow,
-                      overlayColor: Utils.neoYellow.withOpacity(0.3),
+                      overlayColor: Utils.neoYellow.withValues(alpha: 0.3),
                       thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
                       trackHeight: 6,
                     ),
@@ -977,7 +982,7 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
                     style: GoogleFonts.inter(
                       fontSize: 10,
                       fontStyle: FontStyle.italic,
-                      color: Utils.neoBlack.withOpacity(0.7),
+                      color: Utils.neoBlack.withValues(alpha: 0.7),
                     ),
                   ),
                 ],
@@ -1025,10 +1030,15 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
   }
 
   Widget _buildWorkloadTab(List<TaskModel> tasks, AuthController auth) {
-    // Group tasks per employee and show workload meters
-    final empTasksMap = <String, List<TaskModel>>{};
+    final dashCtrl = context.watch<DashboardController>();
+    final snapshotMap = {
+      for (final w in (dashCtrl.dashboardData?.workloadList ?? [])) w.employeeId: w,
+    };
+
+    // Group active tasks by employeeId so hours map accurately to capacity
+    final empTasksMap = <int, List<TaskModel>>{};
     for (var t in tasks) {
-      empTasksMap.putIfAbsent(t.assignedToName, () => []).add(t);
+      empTasksMap.putIfAbsent(t.assignedTo, () => []).add(t);
     }
 
     return Column(
@@ -1083,14 +1093,31 @@ class _PekerjaanScreenState extends State<PekerjaanScreen> {
                 const Center(child: Text('Belum ada pembagian tugas.')),
               ] else ...[
                 ...empTasksMap.entries.map((entry) {
-                  final empName = entry.key;
-                  final count = entry.value.length;
-                  // Approx 8 hours capacity basis
-                  final pct = (count * 25.0);
-                  return NeoWorkloadMeter(
-                    percentage: pct,
-                    label: empName,
-                    detailText: '$count tugas aktif ditugaskan',
+                  final empId = entry.key;
+                  final empTasks = entry.value;
+                  final empName = empTasks.first.assignedToName;
+                  final activeTasks = empTasks.where((t) => t.status != 'completed').toList();
+                  final activeHours = activeTasks.fold<double>(0.0, (sum, t) => sum + t.estimatedHours);
+                  final snapshot = snapshotMap[empId];
+
+                  final double capacity = (snapshot != null && snapshot.capacityHours > 0)
+                      ? snapshot.capacityHours
+                      : 40.0;
+                  final double pct = (snapshot != null && snapshot.capacityHours > 0)
+                      ? snapshot.percentage
+                      : (activeHours / capacity) * 100.0;
+                  final double assigned = (snapshot != null && snapshot.capacityHours > 0)
+                      ? snapshot.assignedHours
+                      : activeHours;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: NeoWorkloadMeter(
+                      percentage: pct,
+                      label: empName,
+                      detailText:
+                          '${assigned.toStringAsFixed(0)}j / ${capacity.toStringAsFixed(0)}j Kapasitas (${activeTasks.length} tugas aktif)',
+                    ),
                   );
                 }),
               ],

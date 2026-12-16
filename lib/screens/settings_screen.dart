@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:kita_kerja/controllers/auth_controller.dart';
 import 'package:kita_kerja/controllers/master_data_controller.dart';
+import 'package:kita_kerja/core/services/audit_log_service.dart';
 import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/layouts/main_layout.dart';
 import 'package:kita_kerja/widgets/neo_components.dart';
@@ -11,6 +12,32 @@ import 'package:toastification/toastification.dart';
 class SettingsScreen extends StatefulWidget {
   final int initialTab;
   const SettingsScreen({super.key, this.initialTab = 0});
+
+  /// Menghitung durasi jam kerja bersih dari string jam mulai/selesai dan menit istirahat.
+  static String? calculateWorkingHours(
+    String startTime,
+    String endTime,
+    String breakMinutesText,
+  ) {
+    final sParts = startTime.trim().split(':');
+    final eParts = endTime.trim().split(':');
+    if (sParts.length < 2 || eParts.length < 2) return null;
+    final sH = int.tryParse(sParts[0]);
+    final sM = int.tryParse(sParts[1]);
+    final eH = int.tryParse(eParts[0]);
+    final eM = int.tryParse(eParts[1]);
+    if (sH == null || sM == null || eH == null || eM == null) return null;
+
+    final startMin = sH * 60 + sM;
+    final endMin = eH * 60 + eM;
+    final elapsed = endMin >= startMin
+        ? (endMin - startMin)
+        : ((24 * 60 - startMin) + endMin);
+    final breakMin = int.tryParse(breakMinutesText.trim()) ?? 0;
+    final netMin = elapsed > breakMin ? (elapsed - breakMin) : 0;
+    final hours = netMin / 60.0;
+    return hours.toStringAsFixed((hours * 10) % 1 == 0 ? 1 : 2);
+  }
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -31,6 +58,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _isSavingProfile = false;
   bool _isChangingPassword = false;
+
+  List<Map<String, dynamic>> _auditLogs = [];
+  bool _isLoadingAudit = false;
 
   final _masterTabs = [
     {
@@ -73,6 +103,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (_mainTab == 1) {
         context.read<MasterDataController>().setSelectedTab(0);
       }
+      if (user?.isAdmin == true) {
+        _loadAuditLogs();
+      }
     });
   }
 
@@ -85,6 +118,190 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _newPassController.dispose();
     _confirmPassController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAuditLogs() async {
+    setState(() => _isLoadingAudit = true);
+    final logs = await AuditLogService.getLogs();
+    if (!mounted) return;
+    setState(() {
+      _auditLogs = logs;
+      _isLoadingAudit = false;
+    });
+  }
+
+  void _handleMasterToggle(
+    Map<String, dynamic> item,
+    MasterDataController ctrl,
+    bool nextActive,
+  ) {
+    final id = int.tryParse(item['id'].toString()) ?? 0;
+    final currentStatus = (item['status'] ?? 'active').toString();
+    final used = int.tryParse('${item['used_count'] ?? 0}') ?? 0;
+    final name = item['name'].toString();
+
+    if (!nextActive && used > 0) {
+      NeoDialog.show(
+        context: context,
+        title: 'Nonaktifkan "$name"?',
+        content: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(
+                color: Utils.neoYellow,
+                border: Utils.borderW,
+                boxShadow: Utils.shadowSm,
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.warning_amber_rounded, color: Utils.neoBlack, size: 24),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                '$used ${ctrl.usageUnit} memakai data ini. Data tidak dihapus dan tetap muncul di riwayat.',
+                style: GoogleFonts.inter(fontSize: 14, color: Utils.neoBlack, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          NeoButton(
+            text: 'Batal',
+            variant: NeoButtonVariant.neutral,
+            size: NeoButtonSize.sm,
+            onPressed: () => Navigator.pop(context),
+          ),
+          const SizedBox(width: 12),
+          NeoButton(
+            text: 'Nonaktifkan',
+            variant: NeoButtonVariant.danger,
+            size: NeoButtonSize.sm,
+            onPressed: () async {
+              Navigator.pop(context);
+              await ctrl.toggleStatus(id, currentStatus);
+            },
+          ),
+        ],
+      );
+      return;
+    }
+
+    ctrl.toggleStatus(id, currentStatus);
+  }
+
+  void _handleMasterDelete(Map<String, dynamic> item, MasterDataController ctrl) {
+    final tabTitle = _masterTabs[ctrl.selectedTabIndex]['title'];
+    final id = int.tryParse(item['id'].toString()) ?? 0;
+    final name = item['name'].toString();
+
+    NeoDialog.show(
+      context: context,
+      title: 'Hapus "$name"?',
+      content: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: const BoxDecoration(
+              color: Utils.neoYellow,
+              border: Utils.borderW,
+              boxShadow: Utils.shadowSm,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.warning_amber_rounded, color: Utils.neoBlack, size: 24),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              'Data $tabTitle ini belum dipakai dan akan dihapus permanen.',
+              style: GoogleFonts.inter(fontSize: 14, color: Utils.neoBlack, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        NeoButton(
+          text: 'Batal',
+          variant: NeoButtonVariant.neutral,
+          size: NeoButtonSize.sm,
+          onPressed: () => Navigator.pop(context),
+        ),
+        const SizedBox(width: 12),
+        NeoButton(
+          text: 'Hapus',
+          variant: NeoButtonVariant.danger,
+          size: NeoButtonSize.sm,
+          onPressed: () async {
+            Navigator.pop(context);
+            final ok = await ctrl.deleteItem(id);
+            if (!mounted) return;
+            Utils.toast(
+              context,
+              ok
+                  ? 'Data $tabTitle berhasil dihapus!'
+                  : 'Data $tabTitle masih dipakai dan tidak dapat dihapus.',
+              ok ? ToastificationType.success : ToastificationType.warning,
+              ok ? Icons.check : Icons.warning,
+              ok ? Utils.neoGreen : Utils.neoYellow,
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  String _formatAuditTime(dynamic value) {
+    final raw = value?.toString() ?? '';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw.isEmpty ? '-' : raw;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    final day = parsed.day.toString().padLeft(2, '0');
+    final hour = parsed.hour.toString().padLeft(2, '0');
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    return '$day ${months[parsed.month - 1]} ${parsed.year} $hour:$minute';
+  }
+
+  String _auditActionLabel(dynamic value) {
+    switch ((value?.toString() ?? '').toUpperCase()) {
+      case 'LOGIN':
+        return 'Login';
+      case 'LOGOUT':
+        return 'Logout';
+      case 'INSERT':
+        return 'Tambah';
+      case 'DEACTIVATE':
+        return 'Nonaktifkan';
+      case 'ACTIVATE':
+        return 'Aktifkan';
+      case 'CORRECT':
+        return 'Koreksi';
+      case 'DELETE':
+        return 'Hapus';
+      case 'UPDATE':
+      default:
+        return 'Ubah';
+    }
+  }
+
+  String _auditTableLabel(dynamic value) {
+    switch (value?.toString()) {
+      case 'users':
+        return 'Akun';
+      case 'employees':
+        return 'Karyawan';
+      case 'salaries':
+        return 'Gaji';
+      case 'attendances':
+        return 'Kehadiran';
+      case 'tasks':
+        return 'Pekerjaan';
+      default:
+        return value?.toString() ?? '-';
+    }
   }
 
   void _handleSaveProfile() async {
@@ -200,8 +417,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
       text: isEdit ? (editItem['break_minutes'] ?? 60).toString() : '60',
     );
     final workingHoursController = TextEditingController(
-      text: isEdit ? (editItem['working_hours'] ?? 8.0).toString() : '8.0',
+      text: isEdit
+          ? (editItem['working_hours'] ?? 8.0).toString()
+          : (SettingsScreen.calculateWorkingHours('08:00:00', '17:00:00', '60') ?? '8.0'),
     );
+
+    void recalculateHours() {
+      final computed = SettingsScreen.calculateWorkingHours(
+        startTimeController.text,
+        endTimeController.text,
+        breakMinutesController.text,
+      );
+      if (computed != null) {
+        workingHoursController.text = computed;
+      }
+    }
 
     String status = isEdit ? (editItem['status'] ?? 'active').toString() : 'active';
     final tabTitle = _masterTabs[masterCtrl.selectedTabIndex]['title'];
@@ -236,6 +466,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: 'Jam Mulai',
                         placeholder: '08:00:00',
                         controller: startTimeController,
+                        onChanged: (_) => recalculateHours(),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -244,6 +475,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         label: 'Jam Selesai',
                         placeholder: '17:00:00',
                         controller: endTimeController,
+                        onChanged: (_) => recalculateHours(),
                       ),
                     ),
                   ],
@@ -257,6 +489,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         placeholder: '60',
                         controller: breakMinutesController,
                         keyboardType: TextInputType.number,
+                        onChanged: (_) => recalculateHours(),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -476,12 +709,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildSecurityTab() {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: NeoContainer(
+  Widget _buildSecurityTab(bool isAdmin) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: NeoContainer(
           padding: const EdgeInsets.all(28),
           child: Form(
           key: _passwordFormKey,
@@ -534,7 +770,66 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
-      ),
+        ),
+        ),
+        if (isAdmin) ...[
+          const SizedBox(height: 40),
+          _buildAuditLogSection(),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAuditLogSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'LOG AKTIVITAS',
+          style: GoogleFonts.spaceGrotesk(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: Utils.neoBlack,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Catatan aktivitas penting yang tercatat otomatis oleh sistem.',
+          style: GoogleFonts.inter(fontSize: 12, color: Utils.neoBlack),
+        ),
+        const SizedBox(height: 16),
+        NeoTable(
+          isLoading: _isLoadingAudit,
+          emptyIcon: Icons.history,
+          emptyText: 'Belum ada aktivitas tercatat',
+          columnWidths: const {
+            0: FlexColumnWidth(1.5),
+            1: FlexColumnWidth(1.4),
+            2: FlexColumnWidth(1.1),
+            3: FlexColumnWidth(1.1),
+            4: FlexColumnWidth(3.4),
+          },
+          headers: const [
+            NeoTableHeaderCell('WAKTU'),
+            NeoTableHeaderCell('PENGGUNA'),
+            NeoTableHeaderCell('AKSI'),
+            NeoTableHeaderCell('TABEL'),
+            NeoTableHeaderCell('DESKRIPSI'),
+          ],
+          rows: _auditLogs.map((log) {
+            return [
+              NeoTableCell(text: _formatAuditTime(log['created_at'])),
+              NeoTableCell(
+                text: (log['user_name'] ?? '-').toString(),
+                isBold: true,
+              ),
+              NeoTableCell(text: _auditActionLabel(log['action'])),
+              NeoTableCell(text: _auditTableLabel(log['table_name'])),
+              NeoTableCell(text: (log['description'] ?? '-').toString()),
+            ];
+          }).toList(),
+        ),
+      ],
     );
   }
 
@@ -589,34 +884,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ? '${item['start_time']} – ${item['end_time']} (${item['working_hours']}j)'
                 : (item['description'] ?? '-').toString();
             final statusStr = (item['status'] ?? 'active').toString();
+            final used = int.tryParse('${item['used_count'] ?? 0}') ?? 0;
 
             return [
               NeoTableCell(text: item['name'].toString(), isBold: true),
               NeoTableCell(text: desc),
-              NeoTableCell(text: '${item['used_count'] ?? 0} Karyawan'),
+              NeoTableCell(text: '$used ${masterCtrl.usageUnit}'),
               NeoTableCell(
                 child: NeoToggleSwitch(
                   value: statusStr == 'active',
                   readOnly: !isAdmin,
-                  onChanged: (val) async {
-                    final id = int.tryParse(item['id'].toString()) ?? 0;
-                    await masterCtrl.toggleStatus(id, val ? 'active' : 'inactive');
-                  },
+                  onChanged: (val) => _handleMasterToggle(item, masterCtrl, val),
                 ),
               ),
               NeoTableCell(
                 alignment: Alignment.center,
                 child: isAdmin
-                    ? NeoIconButton(
-                        icon: Icons.edit,
-                        size: 32,
-                        tooltip: 'Ubah',
-                        onPressed: () => _showMasterAddEditDialog(editItem: item),
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          NeoIconButton(
+                            icon: Icons.edit,
+                            size: 32,
+                            tooltip: 'Ubah',
+                            onPressed: () => _showMasterAddEditDialog(editItem: item),
+                          ),
+                          if (used == 0) ...[
+                            const SizedBox(width: 8),
+                            NeoIconButton(
+                              icon: Icons.delete,
+                              size: 32,
+                              tooltip: 'Hapus',
+                              backgroundColor: Utils.neoRed,
+                              onPressed: () => _handleMasterDelete(item, masterCtrl),
+                            ),
+                          ],
+                        ],
                       )
                     : const Text('-'),
               ),
             ];
           }).toList(),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Data yang sudah dipakai tidak dapat dihapus, hanya dapat dinonaktifkan.',
+          style: GoogleFonts.inter(fontSize: 12, color: Utils.neoBlack),
         ),
       ],
     );
@@ -670,7 +983,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   else if (_mainTab == 1 && canAccessMaster)
                     _buildMasterDataTab(masterCtrl, isAdmin)
                   else
-                    _buildSecurityTab(),
+                    _buildSecurityTab(user?.isAdmin == true),
                 ],
               ),
             ),

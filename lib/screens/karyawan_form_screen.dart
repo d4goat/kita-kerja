@@ -52,7 +52,7 @@ class _KaryawanFormScreenState extends State<KaryawanFormScreen> {
     final item = widget.employeeToEdit;
 
     _codeController = TextEditingController(
-      text: isEdit ? item!['employee_code'].toString() : 'EMP007',
+      text: isEdit ? item!['employee_code'].toString() : '',
     );
     _nameController = TextEditingController(
       text: isEdit ? item!['full_name'].toString() : '',
@@ -83,21 +83,53 @@ class _KaryawanFormScreenState extends State<KaryawanFormScreen> {
     _loadDropdownData();
   }
 
+  List<Map<String, dynamic>> _filterActiveOrSelected(
+    List<Map<String, dynamic>> items,
+    int? selectedId,
+  ) {
+    return items.where((e) {
+      final isActive = (e['status']?.toString() ?? 'active').toLowerCase() == 'active';
+      final isCurrent = isEdit && selectedId != null && e['id'] == selectedId;
+      return isActive || isCurrent;
+    }).toList();
+  }
+
   Future<void> _loadDropdownData() async {
     final masterRepo = MasterDataRepository();
     final empCtrl = context.read<EmployeeController>();
-    final positions =
-        (await masterRepo.getPositions()).map((e) => e.toMap()).toList();
-    final departments =
-        (await masterRepo.getDepartments()).map((e) => e.toMap()).toList();
-    final salaryTypes =
-        (await masterRepo.getSalaryTypes()).map((e) => e.toMap()).toList();
-    final workSchedules =
-        (await masterRepo.getWorkSchedules()).map((e) => e.toMap()).toList();
-    final supervisors = await empCtrl.getSupervisors();
+    final results = await Future.wait<dynamic>([
+      masterRepo.getPositions(),
+      masterRepo.getDepartments(),
+      masterRepo.getSalaryTypes(),
+      masterRepo.getWorkSchedules(),
+      empCtrl.getSupervisors(),
+      if (!isEdit) empCtrl.getNextEmployeeCode(),
+    ]);
+
+    final positions = _filterActiveOrSelected(
+      (results[0] as List).map((e) => (e as dynamic).toMap() as Map<String, dynamic>).toList(),
+      _selectedPositionId,
+    );
+    final departments = _filterActiveOrSelected(
+      (results[1] as List).map((e) => (e as dynamic).toMap() as Map<String, dynamic>).toList(),
+      _selectedDepartmentId,
+    );
+    final salaryTypes = _filterActiveOrSelected(
+      (results[2] as List).map((e) => (e as dynamic).toMap() as Map<String, dynamic>).toList(),
+      _selectedSalaryTypeId,
+    );
+    final workSchedules = _filterActiveOrSelected(
+      (results[3] as List).map((e) => (e as dynamic).toMap() as Map<String, dynamic>).toList(),
+      _selectedWorkScheduleId,
+    );
+    final supervisors = results[4] as List<Map<String, dynamic>>;
+    final nextCode = !isEdit ? results[5] as String? : null;
 
     if (!mounted) return;
     setState(() {
+      if (!isEdit && _codeController.text.isEmpty && nextCode != null) {
+        _codeController.text = nextCode;
+      }
       _positions = positions;
       _departments = departments;
       _salaryTypes = salaryTypes;
@@ -106,7 +138,22 @@ class _KaryawanFormScreenState extends State<KaryawanFormScreen> {
           .where((s) =>
               !isEdit ||
               s['id'].toString() != widget.employeeToEdit!['id'].toString())
+          .map((s) => Map<String, dynamic>.from(s))
           .toList();
+
+      if (isEdit &&
+          _selectedSupervisorId != null &&
+          !_supervisors.any((s) => int.tryParse(s['id'].toString()) == _selectedSupervisorId)) {
+        final supName = widget.employeeToEdit!['supervisor_name']?.toString();
+        _supervisors.add({
+          'id': _selectedSupervisorId,
+          'employee_code': '-',
+          'full_name': (supName != null && supName.isNotEmpty)
+              ? supName
+              : 'Supervisor #$_selectedSupervisorId',
+          'position_name': 'Nonaktif',
+        });
+      }
 
       if (!isEdit) {
         if (_positions.isNotEmpty) {

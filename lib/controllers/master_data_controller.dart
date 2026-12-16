@@ -212,6 +212,24 @@ class MasterDataController extends ChangeNotifier {
 
   List<Map<String, dynamic>> get currentItems => currentDataList;
 
+  static const List<String> _masterTables = [
+    'positions',
+    'departments',
+    'job_categories',
+    'salary_types',
+    'work_schedules',
+  ];
+
+  String get currentTable => _masterTables[_selectedTabIndex];
+
+  String get usageUnit => _selectedTabIndex == 2 ? 'pekerjaan' : 'karyawan';
+
+  Future<bool> deleteItem(int id) async {
+    final ok = await _repository.deleteMasterItem(table: currentTable, id: id);
+    if (ok) await loadCurrentTab();
+    return ok;
+  }
+
   Future<bool> addItem({required String name, required String description}) async {
     switch (_selectedTabIndex) {
       case 0:

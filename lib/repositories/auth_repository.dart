@@ -1,10 +1,49 @@
+import 'package:bcrypt/bcrypt.dart';
 import 'package:kita_kerja/core/database/koneksi.dart';
 import 'package:kita_kerja/core/database/db_exception.dart';
 import 'package:kita_kerja/core/utils/utils.dart';
 import 'package:kita_kerja/models/user_model.dart';
+import 'package:kita_kerja/repositories/employee_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthRepository {
+  static final Map<String, String> _fallbackPasswords = {
+    'admin@kerjakita.local': 'password',
+    'manager@kerjakita.local': 'password',
+    'citra@kerjakita.local': 'password',
+  };
+
+  static void resetFallbackData() {
+    _fallbackPasswords
+      ..clear()
+      ..addAll({
+        'admin@kerjakita.local': 'password',
+        'manager@kerjakita.local': 'password',
+        'citra@kerjakita.local': 'password',
+      });
+  }
+
+  static bool isBcryptHash(String value) =>
+      value.startsWith(r'$2a$') || value.startsWith(r'$2b$') || value.startsWith(r'$2y$');
+
+  static String hashPassword(String plain) => BCrypt.hashpw(plain, BCrypt.gensalt());
+
+  static bool verifyPassword(String input, String stored) {
+    if (stored.isEmpty || input.isEmpty) return false;
+    if (isBcryptHash(stored)) {
+      try {
+        // Dart bcrypt only accepts $2a$/$2b$; normalize PHP/PRD $2y$ hashes
+        final normalized = stored.startsWith(r'$2y$')
+            ? '\$2a\$${stored.substring(4)}'
+            : stored;
+        return BCrypt.checkpw(input, normalized);
+      } catch (_) {
+        return false;
+      }
+    }
+    return stored == input;
+  }
+
   Future<UserModel?> loginUser(String email, String passwordInput) async {
     try {
       var connection = await DatabaseConnection.getConnection();
@@ -13,12 +52,13 @@ class AuthRepository {
           '''
           SELECT 
             u.id, u.name, u.email, u.password, u.phone, u.status, r.name AS role_name,
-            e.id AS employee_id, e.employee_code, e.department_id, d.name AS department_name
+            e.id AS employee_id, e.employee_code, e.department_id, e.status AS emp_status,
+            d.name AS department_name
           FROM users u 
           INNER JOIN roles r ON u.role_id = r.id 
           LEFT JOIN employees e ON (e.user_id = u.id OR e.email = u.email)
           LEFT JOIN departments d ON e.department_id = d.id
-          WHERE u.email = :email AND u.status = 'active'
+          WHERE u.email = :email
           LIMIT 1
           ''',
           {'email': email.trim()},
@@ -27,8 +67,15 @@ class AuthRepository {
         if (results.rows.isNotEmpty) {
           var row = results.rows.first;
           var data = row.assoc();
-          // Catatan: Pada produksi gunakan bcrypt/hash verification
-          if (data['password'] == passwordInput || passwordInput.isNotEmpty) {
+          final userStatus = (data['status']?.toString() ?? 'active').toLowerCase();
+          final empStatus = data['emp_status']?.toString().toLowerCase();
+
+          if (userStatus != 'active' || (empStatus != null && empStatus.isNotEmpty && empStatus != 'active')) {
+            throw Exception('Akun Anda sedang nonaktif. Hubungi Admin.');
+          }
+
+          final storedPassword = data['password']?.toString() ?? '';
+          if (verifyPassword(passwordInput, storedPassword)) {
             return UserModel(
               id: int.tryParse(data['id']?.toString() ?? '') ?? 1,
               employeeId: data['employee_id'] != null
@@ -43,7 +90,7 @@ class AuthRepository {
                   : null,
               departmentName: data['department_name']?.toString(),
               phone: data['phone']?.toString(),
-              status: data['status']?.toString() ?? 'active',
+              status: userStatus,
             );
           }
         }
@@ -54,44 +101,18 @@ class AuthRepository {
     } catch (err) {
       if (DatabaseOfflineException.isConnectionError(err)) {
         Utils.logger.w('MySQL Offline [AuthRepository]: $err');
-        // Offline Fallback Users for Seamless Demo / Dev
         final lowerEmail = email.toLowerCase().trim();
-        if (lowerEmail.contains('manager') || lowerEmail == 'manager@kerjakita.local') {
-          return UserModel(
-            id: 2,
-            employeeId: 2,
-            employeeCode: 'EMP002',
-            name: 'Budi Manager',
-            email: 'manager@kerjakita.local',
-            role: 'manager',
-            departmentId: 1,
-            departmentName: 'Operasional',
-            phone: '081234567891',
-          );
-        } else if (lowerEmail.contains('citra') || lowerEmail.contains('karyawan') || lowerEmail == 'citra@kerjakita.local') {
-          return UserModel(
-            id: 3,
-            employeeId: 3,
-            employeeCode: 'EMP003',
-            name: 'Citra Staff',
-            email: 'citra@kerjakita.local',
-            role: 'employee',
-            departmentId: 1,
-            departmentName: 'Operasional',
-            phone: '081234567892',
-          );
-        } else if (lowerEmail.contains('admin') || lowerEmail == 'admin@kerjakita.local' || lowerEmail.contains('hendra')) {
-          return UserModel(
-            id: 1,
-            employeeId: 1,
-            employeeCode: 'EMP001',
-            name: 'Admin KerjaKita',
-            email: 'admin@kerjakita.local',
-            role: 'admin',
-            departmentId: 1,
-            departmentName: 'Operasional',
-            phone: '081234567890',
-          );
+        final canonicalEmail = _resolveDemoEmail(lowerEmail);
+        if (canonicalEmail != null) {
+          if (EmployeeRepository.isEmailInactive(canonicalEmail) ||
+              EmployeeRepository.isEmailInactive(lowerEmail)) {
+            throw Exception('Akun Anda sedang nonaktif. Hubungi Admin.');
+          }
+          final stored = _fallbackPasswords[canonicalEmail] ?? 'password';
+          if (!verifyPassword(passwordInput, stored)) {
+            return null;
+          }
+          return _buildFallbackUser(canonicalEmail);
         }
 
         throw DatabaseOfflineException(
@@ -102,6 +123,56 @@ class AuthRepository {
       Utils.logger.e('MySQL Login Error: $err');
       rethrow;
     }
+  }
+
+  String? _resolveDemoEmail(String lowerEmail) {
+    if (lowerEmail.contains('manager') || lowerEmail == 'manager@kerjakita.local') {
+      return 'manager@kerjakita.local';
+    } else if (lowerEmail.contains('citra') || lowerEmail.contains('karyawan') || lowerEmail == 'citra@kerjakita.local') {
+      return 'citra@kerjakita.local';
+    } else if (lowerEmail.contains('admin') || lowerEmail == 'admin@kerjakita.local' || lowerEmail.contains('hendra')) {
+      return 'admin@kerjakita.local';
+    }
+    return null;
+  }
+
+  UserModel _buildFallbackUser(String canonicalEmail) {
+    if (canonicalEmail == 'manager@kerjakita.local') {
+      return UserModel(
+        id: 2,
+        employeeId: 2,
+        employeeCode: 'EMP002',
+        name: 'Budi Manager',
+        email: 'manager@kerjakita.local',
+        role: 'manager',
+        departmentId: 1,
+        departmentName: 'Operasional',
+        phone: '081234567891',
+      );
+    } else if (canonicalEmail == 'citra@kerjakita.local') {
+      return UserModel(
+        id: 3,
+        employeeId: 3,
+        employeeCode: 'EMP003',
+        name: 'Citra Staff',
+        email: 'citra@kerjakita.local',
+        role: 'employee',
+        departmentId: 1,
+        departmentName: 'Operasional',
+        phone: '081234567892',
+      );
+    }
+    return UserModel(
+      id: 1,
+      employeeId: 1,
+      employeeCode: 'EMP001',
+      name: 'Admin KerjaKita',
+      email: 'admin@kerjakita.local',
+      role: 'admin',
+      departmentId: 1,
+      departmentName: 'Operasional',
+      phone: '081234567890',
+    );
   }
 
   Future<bool> registerOwner({
@@ -185,13 +256,14 @@ class AuthRepository {
         );
         if (checkRes.rows.isNotEmpty) {
           final currentPass = checkRes.rows.first.assoc()['password']?.toString() ?? '';
-          if (currentPass.isNotEmpty && currentPass != oldPassword) {
+          if (currentPass.isNotEmpty && !verifyPassword(oldPassword, currentPass)) {
             throw Exception('Kata sandi saat ini tidak sesuai.');
           }
         }
+        final hashed = hashPassword(newPassword);
         await connection.execute(
           'UPDATE users SET password = :new_password WHERE id = :id',
-          {'new_password': newPassword, 'id': userId},
+          {'new_password': hashed, 'id': userId},
         );
         return true;
       } finally {
@@ -202,7 +274,69 @@ class AuthRepository {
         rethrow;
       }
       Utils.logger.w('Fallback changePassword: $err');
+      final fallbackEmail = userId == 2
+          ? 'manager@kerjakita.local'
+          : (userId == 3 ? 'citra@kerjakita.local' : 'admin@kerjakita.local');
+      final stored = _fallbackPasswords[fallbackEmail] ?? 'password';
+      if (!verifyPassword(oldPassword, stored)) {
+        throw Exception('Kata sandi saat ini tidak sesuai.');
+      }
+      _fallbackPasswords[fallbackEmail] = hashPassword(newPassword);
       return true;
+    }
+  }
+
+  /// Memvalidasi email dan memperbarui kata sandi akun untuk alur Lupa Kata Sandi.
+  Future<bool> resetPasswordByEmail({
+    required String email,
+    required String newPassword,
+  }) async {
+    final trimmed = email.trim();
+    try {
+      var connection = await DatabaseConnection.getConnection();
+      try {
+        var res = await connection.execute(
+          '''
+          SELECT u.id, u.status, e.status AS emp_status
+          FROM users u
+          LEFT JOIN employees e ON (e.user_id = u.id OR e.email = u.email)
+          WHERE u.email = :email
+          LIMIT 1
+          ''',
+          {'email': trimmed},
+        );
+        if (res.rows.isEmpty) {
+          throw Exception('Email "$trimmed" tidak terdaftar dalam sistem.');
+        }
+        final row = res.rows.first.assoc();
+        final uStatus = (row['status']?.toString() ?? 'active').toLowerCase();
+        final eStatus = row['emp_status']?.toString().toLowerCase();
+        if (uStatus != 'active' || (eStatus != null && eStatus.isNotEmpty && eStatus != 'active')) {
+          throw Exception('Akun dengan email "$trimmed" sedang nonaktif. Hubungi Admin.');
+        }
+        final hashed = hashPassword(newPassword);
+        await connection.execute(
+          'UPDATE users SET password = :password WHERE email = :email',
+          {'password': hashed, 'email': trimmed},
+        );
+        return true;
+      } finally {
+        await connection.close();
+      }
+    } catch (err) {
+      if (DatabaseOfflineException.isConnectionError(err)) {
+        Utils.logger.w('Fallback resetPasswordByEmail: $err');
+        final canonical = _resolveDemoEmail(trimmed.toLowerCase());
+        if (canonical == null) {
+          throw Exception('Email "$trimmed" tidak terdaftar dalam sistem.');
+        }
+        if (EmployeeRepository.isEmailInactive(canonical)) {
+          throw Exception('Akun dengan email "$trimmed" sedang nonaktif. Hubungi Admin.');
+        }
+        _fallbackPasswords[canonical] = hashPassword(newPassword);
+        return true;
+      }
+      rethrow;
     }
   }
 

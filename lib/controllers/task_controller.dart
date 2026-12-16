@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kita_kerja/core/services/audit_log_service.dart';
 import 'package:kita_kerja/models/task_model.dart';
 import 'package:kita_kerja/models/task_progress_model.dart';
 import 'package:kita_kerja/models/user_model.dart';
@@ -170,6 +171,14 @@ class TaskController extends ChangeNotifier {
     try {
       final success = await _repository.deleteTask(id);
       if (success) {
+        final matches = _tasks.where((t) => t.id == id);
+        final title = matches.isEmpty ? 'pekerjaan #$id' : '"${matches.first.title}"';
+        await AuditLogService.record(
+          action: 'DELETE',
+          tableName: 'tasks',
+          recordId: id,
+          description: 'Menghapus $title.',
+        );
         await loadTasks(currentUser);
       }
       return success;
